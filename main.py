@@ -4,7 +4,7 @@ import hashlib
 from resource_support import tags_for, validate_weights, require_limit, canonical_bytes
 from app_runner import run
 
-STAGE = 1  # Nov 23: 1; Nov 24: 2; Nov 30: 3 after completing that stage.
+STAGE = 3 # Nov 23: 1; Nov 24: 2; Nov 30: 3 after completing that stage.
 
 
 # STAGE 1 - MONDAY, NOVEMBER 23: What do the represented topics share?
@@ -73,10 +73,10 @@ def rank_resources(resources, profile, weights, k):
 # No class Thursday, November 26; continue the same project after the holiday.
 def catalog_digest(resources):
     """Return a SHA-256 hexadecimal fingerprint of the declared metadata snapshot."""
+    return hashlib.sha256(canonical_bytes(resources)).hexdigest()
     # Use canonical_bytes(resources) for the supplied consistent serialization.
     # Pass those bytes to hashlib's SHA-256 implementation.
     # Return its hexadecimal digest; do not write another serializer or hash.
-    raise NotImplementedError("Complete the library-based metadata fingerprint.")
 
 
 def main():

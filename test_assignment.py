@@ -3,7 +3,7 @@
 from copy import deepcopy
 from math import isclose
 
-from main import jaccard, rank_resources, shared_count, weighted_similarity
+from main import jaccard, rank_resources, shared_count, weighted_similarity, catalog_digest
 from resource_data import PROFILE, RESOURCES, WEIGHTS
 from resource_support import tags_for
 
@@ -52,6 +52,11 @@ def main():
     test_jaccard()
     test_stage_1_tag_boundaries()
     print("Monday Stage 1 checks passed.")
+    test_stage_2_rankings()
+    test_stage_2_boundaries()
+    print("Tuesday Stage 2 checks passed.")
+    test_stage_3_catalog_digest()
+    print("Monday Stage 3 checks passed.")
 
 def test_stage_2_rankings():
     """Check independent scores, the exact cutoff tie and changed preferences."""
@@ -196,6 +201,56 @@ def test_stage_2_boundaries():
     assert PROFILE == profile_before
     assert WEIGHTS == weights_before
 
+def test_stage_3_catalog_digest(): 
+    resources = [
+        {"id": "LR200", "title": "Resource 200", "url": "https://example.test/200", "tags": ["a", "b"]},
+        {"id": "LR201", "title": "Resource 201", "url": "https://example.test/201", "tags": ["b", "c"]},
+    ]
+    resources_copy = deepcopy(resources)
+    digest1 = catalog_digest(resources)
+  
+    digest2 = catalog_digest(resources)
+    assert digest1 == digest2
+
+    assert resources == resources_copy
+
+    reordered = deepcopy(resources)
+    reordered.reverse()
+    for resource in reordered:
+        resource["tags"].reverse()
+    assert catalog_digest(reordered) == digest1
+
+    renamed = deepcopy(resources)
+    renamed[0]["title"] = "Different title"
+    assert catalog_digest(renamed) != digest1
+
+    resources.append({"id": "LR202", "title": "Resource 202", "url": "https://example.test/202", "tags": ["d"]})
+    digest3 = catalog_digest(resources)
+    assert digest3 != digest1
+    original = deepcopy(RESOURCES)
+    baseline = rank_resources(RESOURCES, PROFILE, {}, 2)
+
+    missing = deepcopy(RESOURCES)
+    for resource in missing:
+        if resource["id"] == "LR013":
+            resource["tags"] = []
+
+    missing_ranking = rank_resources(missing, PROFILE, {}, 2)
+    assert [result["id"] for result in missing_ranking] == ["LR002", "LR003"]
+
+    renamed_catalog = deepcopy(RESOURCES)
+    for resource in renamed_catalog:
+        if resource["id"] == "LR013":
+            resource["title"] += "edited title"
+
+    renamed_ranking = rank_resources(renamed_catalog, PROFILE, {}, 2)
+    assert catalog_digest(renamed_catalog) != catalog_digest(RESOURCES)
+    assert [(r["id"], r["score"]) for r in renamed_ranking] == [
+        (r["id"], r["score"]) for r in baseline
+    ]
+    assert RESOURCES == original
+
+# Parker
 
 if __name__ == "__main__":
     if not __debug__:

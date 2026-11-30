@@ -3,7 +3,8 @@
 from copy import deepcopy
 from math import isclose
 
-from main import jaccard, shared_count
+from main import jaccard, rank_resources, shared_count, weighted_similarity
+from resource_data import PROFILE, RESOURCES, WEIGHTS
 from resource_support import tags_for
 
 
@@ -51,6 +52,149 @@ def main():
     test_jaccard()
     test_stage_1_tag_boundaries()
     print("Monday Stage 1 checks passed.")
+
+def test_stage_2_rankings():
+    """Check independent scores, the exact cutoff tie and changed preferences."""
+    resources_before = deepcopy(RESOURCES)
+    profile_before = deepcopy(PROFILE)
+    weights_before = deepcopy(WEIGHTS)
+    equal_weights = {
+        tag: 1
+        for resource in RESOURCES
+        for tag in tags_for(resource) | PROFILE
+    }
+
+    equal_top_two = rank_resources(RESOURCES, PROFILE, equal_weights, 2)
+    assert [result["id"] for result in equal_top_two] == ["LR013", "LR002"]
+
+    weighted_top_two = rank_resources(RESOURCES, PROFILE, WEIGHTS, 2)
+    assert [result["id"] for result in weighted_top_two] == ["LR013", "LR003"]
+
+    lr003 = next(resource for resource in RESOURCES if resource["id"] == "LR003")
+    score, contributions, union_weight = weighted_similarity(
+        tags_for(lr003), PROFILE, WEIGHTS
+    )
+    assert contributions == {"queues": 4}
+    assert union_weight == 6
+    assert isclose(score, 4 / 6)
+
+    equal_top_three = rank_resources(RESOURCES, PROFILE, equal_weights, 3)
+    assert [result["id"] for result in equal_top_three] == [
+        "LR013",
+        "LR002",
+        "LR003",
+    ]
+
+    reversed_resources = deepcopy(RESOURCES)
+    reversed_resources.reverse()
+    reversed_results = rank_resources(
+        reversed_resources, PROFILE, WEIGHTS, len(reversed_resources)
+    )
+    original_results = rank_resources(
+        RESOURCES, PROFILE, WEIGHTS, len(RESOURCES)
+    )
+    assert reversed_results == original_results
+
+    all_weighted_results = rank_resources(
+        RESOURCES, PROFILE, equal_weights, len(RESOURCES)
+    )
+    expected_jaccard = {
+        resource["id"]: jaccard(tags_for(resource), PROFILE)
+        for resource in RESOURCES
+    }
+    weighted_scores = {
+        result["id"]: result["score"] for result in all_weighted_results
+    }
+    assert weighted_scores.keys() == expected_jaccard.keys()
+    assert all(
+        isclose(weighted_scores[resource_id], expected_score)
+        for resource_id, expected_score in expected_jaccard.items()
+    )
+
+    assert RESOURCES == resources_before
+    assert PROFILE == profile_before
+    assert WEIGHTS == weights_before
+
+
+def test_stage_2_boundaries():
+    """Check limits, tag policies, zero weight and independent result records."""
+    resources_before = deepcopy(RESOURCES)
+    profile_before = deepcopy(PROFILE)
+    weights_before = deepcopy(WEIGHTS)
+
+    assert rank_resources(RESOURCES, PROFILE, WEIGHTS, 0) == []
+    assert rank_resources([], PROFILE, WEIGHTS, 5) == []
+    all_results = rank_resources(RESOURCES, PROFILE, WEIGHTS, len(RESOURCES) + 10)
+    assert len(all_results) == len(RESOURCES)
+
+    resources = [
+        {"id": "LR100", "title": "Missing tags", "url": "https://example.test/100"},
+        {
+            "id": "LR101",
+            "title": "None tags",
+            "url": "https://example.test/101",
+            "tags": None,
+        },
+        {
+            "id": "LR102",
+            "title": "Repeated tags",
+            "url": "https://example.test/102",
+            "tags": ["queues", "queues", "stacks", "stacks"],
+        },
+    ]
+    profile = {"queues", "stacks"}
+    weights = {"queues": 4}
+    resources_copy = deepcopy(resources)
+    profile_copy = deepcopy(profile)
+    weights_copy = deepcopy(weights)
+
+    results = rank_resources(resources, profile, weights, 10)
+    by_id = {result["id"]: result for result in results}
+    assert by_id["LR100"]["matched"] == []
+    assert by_id["LR100"]["score"] == 0
+    assert by_id["LR101"]["matched"] == []
+    assert by_id["LR101"]["score"] == 0
+    assert by_id["LR102"]["matched"] == ["queues", "stacks"]
+    assert by_id["LR102"]["contributions"] == {"queues": 4, "stacks": 1}
+    assert by_id["LR102"]["union_weight"] == 5
+    assert isclose(by_id["LR102"]["score"], 1)
+
+    required_fields = {
+        "id",
+        "title",
+        "url",
+        "score",
+        "matched",
+        "contributions",
+        "union_weight",
+    }
+    assert all(required_fields <= result.keys() for result in results)
+
+    empty_score, empty_contributions, empty_union_weight = weighted_similarity(
+        [], [], {}
+    )
+    assert empty_score == 0
+    assert empty_contributions == {}
+    assert empty_union_weight == 0
+
+    zero_score, zero_contributions, zero_union_weight = weighted_similarity(
+        {"queues", "stacks"},
+        {"queues", "stacks"},
+        {"queues": 0, "stacks": 0},
+    )
+    assert zero_score == 0
+    assert zero_contributions == {"queues": 0, "stacks": 0}
+    assert zero_union_weight == 0
+
+    by_id["LR102"]["title"] = "Changed result"
+    by_id["LR102"]["matched"].append("changed")
+    by_id["LR102"]["contributions"]["queues"] = 99
+    assert resources == resources_copy
+    assert profile == profile_copy
+    assert weights == weights_copy
+    assert RESOURCES == resources_before
+    assert PROFILE == profile_before
+    assert WEIGHTS == weights_before
 
 
 if __name__ == "__main__":

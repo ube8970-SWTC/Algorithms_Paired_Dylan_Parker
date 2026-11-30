@@ -27,35 +27,46 @@ def jaccard(left, right):
 def weighted_similarity(tags, profile, weights):
     """Return score, matching-tag contributions and total union weight."""
     validate_weights(weights)
-    # Use sets for resource tags and the profile, then identify overlap and union.
-    # Begin an empty contributions dictionary and a matched-weight total.
-    # For each matching tag, record its weight and add it to the total.
-    # Use a default weight of 1 when the tag is absent from weights.
-    # Separately total the weights of every distinct union tag.
-    # A zero union-weight total gives score zero; otherwise divide the totals.
-    # Return the score, contributions dictionary and union-weight total together.
-    raise NotImplementedError("Complete weighted similarity and its explanation fields.")
+    tag_set = set(tags)
+    profile_set = set(profile)
+    overlap = tag_set & profile_set
+    union = tag_set | profile_set
+
+    contributions = {tag: weights.get(tag, 1) for tag in overlap}
+    matched_weight = sum(contributions.values())
+    union_weight = sum(weights.get(tag, 1) for tag in union)
+    score = matched_weight / union_weight if union_weight else 0
+    return score, contributions, union_weight
 
 
 def ranking_key(result):
     """Provide descending-score and ascending-ID ordering for an exact tie."""
-    # Return a two-part sorting key: negative score first, then the resource ID.
-    # This lets ordinary ascending sorting place larger scores first.
-    raise NotImplementedError("Complete the named ranking key.")
+    return (-result["score"], result["id"])
 
 
 def rank_resources(resources, profile, weights, k):
     """Return up to k new result records after scoring and ordering all candidates."""
     require_limit(k)
     validate_weights(weights)
-    # Begin a new result list and consider every supplied resource.
-    # Use tags_for(resource) to apply the supplied missing/None-tag policy.
-    # Ask weighted_similarity for the score, contributions and union weight.
-    # Build a new result dictionary with id, title, url, score, matched,
-    # contributions and union_weight; matched is a sorted list of matching tags.
-    # Sort the complete list using ranking_key, then take at most k entries.
-    # Preserve all source records, their tags, the profile and weights.
-    raise NotImplementedError("Complete ranking before applying the result limit.")
+    results = []
+    profile_set = set(profile)
+    for resource in resources:
+        resource_tags = tags_for(resource)
+        score, contributions, union_weight = weighted_similarity(
+            resource_tags, profile_set, weights
+        )
+        results.append({
+            "id": resource["id"],
+            "title": resource["title"],
+            "url": resource["url"],
+            "score": score,
+            "matched": sorted(set(resource_tags) & profile_set),
+            "contributions": contributions,
+            "union_weight": union_weight,
+        })
+
+    results.sort(key=ranking_key)
+    return results[:k]
 
 
 # STAGE 3 - MONDAY, NOVEMBER 30: Did the represented metadata change?
